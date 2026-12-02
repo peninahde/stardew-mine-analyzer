@@ -21,6 +21,7 @@ class Sample:
     floor: int | None = None
     health: float | None = None  # 0..1
     energy: float | None = None  # 0..1
+    new_pickups: int = 0  # item pick-up pop-ups that appeared in this frame
     floor_box: hud.Box | None = None
     health_box: hud.Box | None = None
     energy_box: hud.Box | None = None
@@ -45,6 +46,27 @@ class FloorVisit:
         return round(self.left_at - self.entered_at, 2)
 
 
+class PickupTracker:
+    """Counts item pick-up pop-ups that were not on screen in the previous frame.
+
+    Each pop-up is recognised by its label text. Picking up more of an item while its
+    pop-up is still showing only raises the small count on the icon, so that is not
+    counted again; once the pop-up has faded, the next pick-up counts as a new one.
+    """
+
+    def __init__(self, tolerance: float = 0.12) -> None:
+        self.tolerance = tolerance
+        self._previous: list[np.ndarray] = []
+
+    def _seen_before(self, signature: np.ndarray) -> bool:
+        return any(np.mean(signature != old) < self.tolerance for old in self._previous)
+
+    def update(self, signatures: list[np.ndarray]) -> int:
+        new = sum(1 for signature in signatures if not self._seen_before(signature))
+        self._previous = signatures
+        return new
+
+
 class _ReadCache:
     """Reuses the last floor reading while the digit pixels stay (almost) the same."""
 
@@ -65,7 +87,9 @@ class _ReadCache:
         return self._last_value
 
 
-def read_sample(time_s: float, frame: np.ndarray, floor_cache: _ReadCache) -> Sample:
+def read_sample(
+    time_s: float, frame: np.ndarray, floor_cache: _ReadCache, pickups: PickupTracker
+) -> Sample:
     sample = Sample(time=round(time_s, 3), brightness=round(hud.brightness(frame), 1))
     panel = hud.find_clock_panel(frame)
     if panel is None:
@@ -80,6 +104,8 @@ def read_sample(time_s: float, frame: np.ndarray, floor_cache: _ReadCache) -> Sa
     sample.health, sample.energy = bars[0].fraction, bars[1].fraction
     floor_crop = hud.crop(frame, floor_box)
     sample.floor = floor_cache.read(hud.digit_pixels(floor_crop), lambda: hud.read_floor(floor_crop))
+    popups = hud.find_pickup_popups(frame, panel.scale)
+    sample.new_pickups = pickups.update([hud.popup_signature(frame, box) for box in popups])
     return sample
 
 
@@ -95,13 +121,13 @@ def collect_samples(
     """Read every sampled frame. progress(fraction) is called as frames are read."""
     end = info.duration if duration is None else min(info.duration, start + duration)
     span = max(end - start, 0.001)
-    floor_cache = _ReadCache()
+    floor_cache, pickups = _ReadCache(), PickupTracker()
     samples: list[Sample] = []
     hidden_since: float | None = None
     last_floor: int | None = None
     pending: Sample | None = None
     for time_s, frame in video.iter_frames(path, info, sample_fps, start, duration):
-        sample = read_sample(time_s, frame, floor_cache)
+        sample = read_sample(time_s, frame, floor_cache, pickups)
         if not sample.hud_visible and hidden_since is None:
             hidden_since = sample.time
         if sample.hud_visible and hidden_since is not None:
@@ -225,6 +251,51 @@ def health_drops(
 
 
 @dataclass
+class FoodEvent:
+    """Eating or drinking, seen as health and/or energy jumping up."""
+
+    time: float
+    floor: int | None
+    health_gain: float
+    energy_gain: float
+
+
+def food_events(
+    visits: list[FloorVisit], threshold: float = 0.02, merge_seconds: float = 1.5
+) -> list[FoodEvent]:
+    """Moments where health or energy rose by at least `threshold` of the bar.
+
+    In the mines neither bar refills by itself, so a rise means food or a drink.
+    The bars fill over a few frames, so rises less than merge_seconds apart are one event.
+    """
+    events: list[FoodEvent] = []
+    for visit in visits:
+        visible = [s for s in visit.samples if s.health is not None]
+        if len(visible) < 2:
+            continue
+        health = smooth([s.health for s in visible])
+        energy = smooth([s.energy for s in visible])
+        last_rise_end = -1e9
+        for i in range(1, len(visible)):
+            health_gain = max(0.0, health[i] - health[i - 1])
+            energy_gain = max(0.0, energy[i] - energy[i - 1])
+            if health_gain < 0.004 and energy_gain < 0.004:  # under one bar pixel
+                continue
+            recent = events[-1] if events and events[-1].floor == visit.floor else None
+            if recent and visible[i].time - last_rise_end <= merge_seconds:
+                recent.health_gain += health_gain
+                recent.energy_gain += energy_gain
+            else:
+                events.append(FoodEvent(visible[i].time, visit.floor, health_gain, energy_gain))
+            last_rise_end = visible[i].time
+    kept = [e for e in events if max(e.health_gain, e.energy_gain) >= threshold]
+    for event in kept:
+        event.health_gain = round(event.health_gain, 3)
+        event.energy_gain = round(event.energy_gain, 3)
+    return kept
+
+
+@dataclass
 class FloorStats:
     health_start: float | None
     health_end: float | None
@@ -233,11 +304,17 @@ class FloorStats:
     energy_start: float | None
     energy_end: float | None
     energy_used: float  # sum of the energy decreases on this floor (eating is not subtracted)
+    pickups: int  # item pick-up pop-ups that appeared on this floor
+    meals: int  # times food or drink was eaten on this floor
     hidden_seconds: float  # time on this floor with the HUD hidden (menus)
 
 
 def floor_stats(
-    visit: FloorVisit, samples: list[Sample], drops: list[HealthDrop], sample_fps: float
+    visit: FloorVisit,
+    samples: list[Sample],
+    drops: list[HealthDrop],
+    meals: list[FoodEvent],
+    sample_fps: float,
 ) -> FloorStats:
     visible = [s for s in visit.samples if s.health is not None]
     health = smooth([s.health for s in visible]) if visible else []
@@ -256,5 +333,7 @@ def floor_stats(
         energy_start=energy[0] if energy else None,
         energy_end=energy[-1] if energy else None,
         energy_used=round(energy_used, 3),
+        pickups=sum(s.new_pickups for s in visit.samples),
+        meals=sum(1 for m in meals if visit.first_seen <= m.time <= visit.last_seen),
         hidden_seconds=round(len(hidden) / sample_fps, 2),
     )

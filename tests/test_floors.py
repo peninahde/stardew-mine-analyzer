@@ -71,7 +71,7 @@ def test_floor_stats_start_end():
     samples = bar_samples([1.0, 1.0, 0.8, 0.8, 0.8, 1.0, 1.0, 1.0, 0.7, 0.7, 0.7])
     visits = split_floors(samples)
     drops = health_drops(visits)
-    stats = floor_stats(visits[0], samples, drops, sample_fps=4)
+    stats = floor_stats(visits[0], samples, drops, [], sample_fps=4)
     assert stats.health_start == 1.0
     assert stats.health_end == 0.7
     assert stats.hits == 2
@@ -86,3 +86,32 @@ def test_bar_sliding_over_two_frames_is_one_hit():
     drops = health_drops(split_floors(samples))
     assert len(drops) == 1
     assert drops[0].after == 0.98
+
+
+def test_eating_is_one_food_event():
+    from mine_analyzer.analyze import food_events
+
+    samples = [
+        Sample(time=i * 0.25, brightness=60, hud_visible=True, floor=41, health=h, energy=e)
+        for i, (h, e) in enumerate(
+            [(0.5, 0.4), (0.5, 0.4), (0.5, 0.4), (0.6, 0.5), (0.7, 0.6), (0.7, 0.6), (0.7, 0.6)]
+        )
+    ]
+    events = food_events(split_floors(samples))
+    assert len(events) == 1
+    assert abs(events[0].health_gain - 0.2) < 0.01
+    assert abs(events[0].energy_gain - 0.2) < 0.01
+
+
+def test_pickup_tracker_counts_new_popups_only():
+    import numpy as np
+
+    from mine_analyzer.analyze import PickupTracker
+
+    iron, coal = np.zeros((12, 48), bool), np.ones((12, 48), bool)
+    tracker = PickupTracker()
+    assert tracker.update([iron]) == 1
+    assert tracker.update([iron]) == 0  # same pop-up still showing
+    assert tracker.update([coal, iron]) == 1
+    assert tracker.update([]) == 0  # pop-ups faded
+    assert tracker.update([iron]) == 1  # picked up again after fading

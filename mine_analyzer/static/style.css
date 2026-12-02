@@ -67,7 +67,7 @@ button { cursor: pointer; font: inherit; }
 .t-err { color: var(--health); }
 .results-head { display: flex; justify-content: space-between; gap: 16px; flex-wrap: wrap; align-items: flex-start; }
 .results-head h2 { margin: 0; font-size: 18px; font-weight: 500; line-height: 1.5; color: var(--text-2); flex: 1 1 520px; }
-.tiles { display: grid; grid-template-columns: repeat(4, minmax(0, 1fr)); gap: 14px; }
+.tiles { display: grid; grid-template-columns: repeat(3, minmax(0, 1fr)); gap: 14px; }
 .tile { background: var(--panel); border: 1px solid var(--line); border-radius: 10px; padding: 18px; display: flex; flex-direction: column; gap: 10px; }
 .tile span:first-child { font-size: 13px; color: var(--muted); }
 .tile strong { font-family: var(--pixel); font-size: 20px; font-weight: 400; }
@@ -85,6 +85,8 @@ video { width: 100%; max-height: 440px; background: var(--term); border: 1px sol
 .legend i { display: inline-block; margin-right: 6px; vertical-align: middle; }
 .legend .tick { width: 3px; height: 12px; background: var(--accent); }
 .legend .dot { width: 9px; height: 9px; border-radius: 50%; background: var(--health); }
+.legend .meal { width: 9px; height: 9px; transform: rotate(45deg); background: var(--energy); }
+.timeline .meal::after { content: ""; display: block; width: 9px; height: 9px; margin: 8px auto; transform: rotate(45deg); background: var(--energy); }
 .evidence { flex: 1 1 300px; min-width: 0; padding: 18px; gap: 14px; }
 .label { font-family: var(--mono); font-size: 13px; color: var(--accent); }
 .crops { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 10px; }

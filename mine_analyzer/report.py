@@ -77,11 +77,12 @@ def run(
     if not visits:
         raise NoHudError("The HUD was found, but no floor number could be read.")
     drops = analyze.health_drops(visits)
+    meals = analyze.food_events(visits)
     out_dir.mkdir(parents=True, exist_ok=True)
 
     floors = []
     for index, visit in enumerate(visits):
-        stats = analyze.floor_stats(visit, samples, drops, sample_fps)
+        stats = analyze.floor_stats(visit, samples, drops, meals, sample_fps)
         if visit.fade_at is not None:
             log(f"floor {visit.floor} → {visits[index + 1].floor}: fade at {clock(visit.fade_at)}")
         notes = []
@@ -105,6 +106,8 @@ def run(
                 "energy_start": _percent(stats.energy_start),
                 "energy_end": _percent(stats.energy_end),
                 "energy_used": _percent(stats.energy_used),
+                "pickups": stats.pickups,
+                "meals": stats.meals,
                 "hidden_seconds": stats.hidden_seconds,
                 "notes": ", ".join(notes),
                 "evidence": _save_evidence(
@@ -127,7 +130,25 @@ def run(
             }
         )
 
-    summary = summarize(floors, drop_rows)
+    meal_rows = []
+    for number, meal in enumerate(meals):
+        log(
+            f"ate or drank on floor {meal.floor} at {clock(meal.time)} "
+            f"(+{meal.health_gain * 100:.1f}% health, +{meal.energy_gain * 100:.1f}% energy)"
+        )
+        meal_rows.append(
+            {
+                "time": meal.time,
+                "floor": meal.floor,
+                "health_gain": _percent(meal.health_gain),
+                "energy_gain": _percent(meal.energy_gain),
+                "evidence": _save_evidence(path, info, by_time[meal.time], out_dir, f"meal{number}"),
+            }
+        )
+    pickups = sum(f["pickups"] for f in floors)
+    log(f"{pickups} item pick-up pop-up(s) seen")
+
+    summary = summarize(floors, drop_rows, meal_rows)
     data = {
         "video": {
             "source": source,
@@ -144,6 +165,7 @@ def run(
         },
         "floors": floors,
         "health_drops": drop_rows,
+        "food_events": meal_rows,
         "summary": summary,
     }
     table = floor_table(floors)
@@ -153,7 +175,8 @@ def run(
     return Result(data, table)
 
 
-def summarize(floors: list[dict], drops: list[dict]) -> dict:
+def summarize(floors: list[dict], drops: list[dict], meals: list[dict] | None = None) -> dict:
+    meals = meals or []
     complete = [f for f in floors if f["complete"]]
     timed = complete or floors
     slowest = max(timed, key=lambda f: f["seconds"])
@@ -175,6 +198,10 @@ def summarize(floors: list[dict], drops: list[dict]) -> dict:
         "most_health_lost": worst["health_lost"] if worst else 0,
         "health_drops": len(drops),
         "energy_used": round(sum(f["energy_used"] for f in floors), 1),
+        "pickups": sum(f.get("pickups", 0) for f in floors),
+        "meals": len(meals),
+        "health_gained": round(sum(m["health_gain"] for m in meals), 1),
+        "energy_gained": round(sum(m["energy_gain"] for m in meals), 1),
     }
     summary["answer"] = answer(summary)
     return summary
@@ -195,6 +222,9 @@ def answer(s: dict) -> str:
         )
     else:
         parts.append("No health was lost.")
+    meals = s.get("meals", 0)
+    eaten = f"ate or drank {meals} time(s)" if meals else "did not eat or drink"
+    parts.append(f"{s.get('pickups', 0)} item pick-up(s); {eaten}.")
     return " ".join(parts)
 
 
@@ -205,6 +235,8 @@ COLUMNS = {
     "health_lost": "Health lost %",
     "hits": "Hits",
     "energy_used": "Energy used %",
+    "pickups": "Items picked up",
+    "meals": "Food/drink",
     "notes": "Notes",
 }
 

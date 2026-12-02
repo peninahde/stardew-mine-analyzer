@@ -67,6 +67,7 @@ function logLine(text) {
   const message = document.createElement("span");
   if (/^error/.test(text)) message.className = "t-err";
   else if (/health drop|hidden/.test(text)) message.className = "t-warn";
+  else if (/ate or drank|pick-up/.test(text)) message.className = "t-ok";
   else if (/floor|done|saved/.test(text)) message.className = "t-ok";
   message.textContent = text;
   line.append(time, message);
@@ -122,7 +123,10 @@ function showResults() {
       s.complete_floors ? `${s.complete_floors} complete floor(s)` : "no complete floor in clip") +
     tile("Health lost", s.health_lost ? `−${s.health_lost}%` : "0%",
       s.most_health_lost_floor === null ? "no hits" : `${s.health_drops} hit(s) · worst on floor ${s.most_health_lost_floor}`, "neg-h") +
-    tile("Energy used", s.energy_used ? `−${s.energy_used}%` : "0%", "of the energy bar", "neg-e");
+    tile("Energy used", s.energy_used ? `−${s.energy_used}%` : "0%", "of the energy bar", "neg-e") +
+    tile("Items picked up", s.pickups, "pick-up pop-ups") +
+    tile("Food/drink", s.meals,
+      s.meals ? `+${s.health_gained}% health · +${s.energy_gained}% energy` : "nothing eaten");
 
   const video = $("video");
   $("video-error").textContent = "";
@@ -163,6 +167,8 @@ function buildTable() {
       <td class="${f.health_lost ? "neg-h" : "dim"}">${f.health_lost ? `−${f.health_lost}%` : "0%"}</td>
       <td class="${f.hits ? "" : "dim"}">${f.hits}</td>
       <td class="${f.energy_used ? "neg-e" : "dim"}">${f.energy_used ? `−${f.energy_used}%` : "0%"}</td>
+      <td class="${f.pickups ? "" : "dim"}">${f.pickups}</td>
+      <td class="${f.meals ? "" : "dim"}">${f.meals}</td>
       <td class="dim">${f.notes || "—"}</td>`;
     tr.querySelector("button").addEventListener("click", () => selectFloor(index, true));
     rows.append(tr);
@@ -187,6 +193,7 @@ function selectFloor(index, jump) {
     `health bar ……… ${f.health_start ?? "?"}% → ${f.health_end ?? "?"}%`,
     `hits taken ……… ${f.hits} (−${f.health_lost}%)`,
     `energy bar ……… ${f.energy_start ?? "?"}% → ${f.energy_end ?? "?"}%`,
+    `pick-ups ………… ${f.pickups} · food/drink ${f.meals}`,
   ]);
   if (jump) seek(f.entered_at);
 }
@@ -198,6 +205,15 @@ function selectDrop(drop) {
     `lost …………………… ${drop.amount}% of the bar`,
   ]);
   seek(drop.time);
+}
+
+function selectMeal(meal) {
+  setEvidence(`ATE OR DRANK · ${mmss(meal.time)}`, meal.evidence, [
+    `floor ………………… ${meal.floor}`,
+    `health gained … +${meal.health_gain}%`,
+    `energy gained … +${meal.energy_gain}%`,
+  ]);
+  seek(meal.time);
 }
 
 function buildTimeline() {
@@ -224,6 +240,16 @@ function buildTimeline() {
     marker.title = `Health drop at ${mmss(drop.time)}`;
     marker.setAttribute("aria-label", marker.title);
     marker.addEventListener("click", (e) => { e.stopPropagation(); selectDrop(drop); });
+    timeline.append(marker);
+  });
+  result.food_events.forEach((meal) => {
+    const marker = document.createElement("button");
+    marker.type = "button";
+    marker.className = "meal";
+    marker.style.left = place(meal.time);
+    marker.title = `Ate or drank at ${mmss(meal.time)}`;
+    marker.setAttribute("aria-label", marker.title);
+    marker.addEventListener("click", (e) => { e.stopPropagation(); selectMeal(meal); });
     timeline.append(marker);
   });
   timeline.onclick = (e) => {

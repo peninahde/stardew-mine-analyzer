@@ -142,6 +142,33 @@ def find_bars(frame: np.ndarray, scale: float) -> tuple[Bar, Bar] | None:
     return bars[0], bars[1]
 
 
+POPUP_FACE_BGR = np.array([122, 207, 255])  # parchment of the item pick-up pop-ups
+
+
+def find_pickup_popups(frame: np.ndarray, scale: float) -> list[Box]:
+    """Find the name labels of the item pick-up pop-ups in the bottom-left corner.
+
+    Fading pop-ups are darker, so they drop out of this colour match on their own.
+    """
+    height, width = frame.shape[:2]
+    left, top = int(width * 0.03), int(height * 0.45)
+    region = frame[top:, left : int(width * 0.3)]
+    distance = np.abs(region.astype(np.int16) - POPUP_FACE_BGR).sum(axis=2)
+    expected_height = 24 * scale
+    return [
+        (x + left, y + top, w, h)
+        for x, y, w, h in _components(distance < 30)
+        if expected_height < h < 1.6 * expected_height and w > 1.3 * h
+    ]
+
+
+def popup_signature(frame: np.ndarray, box: Box) -> np.ndarray:
+    """The label text as a small black-and-white picture, for telling pop-ups apart."""
+    gray = cv2.cvtColor(crop(frame, box), cv2.COLOR_BGR2GRAY)
+    small = cv2.resize(gray, (48, 12), interpolation=cv2.INTER_AREA)
+    return small < 140
+
+
 def brightness(frame: np.ndarray) -> float:
     """Mean brightness (0-255) of the play area, without the HUD edges."""
     height, width = frame.shape[:2]
