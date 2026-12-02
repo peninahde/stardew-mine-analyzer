@@ -3,6 +3,7 @@
 import json
 import shutil
 import subprocess
+import sys
 from collections.abc import Iterator
 from dataclasses import dataclass
 
@@ -70,7 +71,10 @@ def iter_frames(
     """Yield (video_time_seconds, BGR frame) pairs sampled at sample_fps."""
     require_tool("ffmpeg")
     width, height = frame_size(info)
-    cmd = ["ffmpeg", "-v", "error", "-ss", str(start), "-i", path]
+    cmd = ["ffmpeg", "-v", "error"]
+    if sys.platform == "darwin":
+        cmd += ["-hwaccel", "videotoolbox"]  # Apple's hardware decoder for iPad HEVC
+    cmd += ["-ss", str(start), "-i", path]
     if duration is not None:
         cmd += ["-t", str(duration)]
     cmd += ["-vf", f"fps={sample_fps},scale={width}:{height}", "-f", "rawvideo", "-pix_fmt", "bgr24", "-"]

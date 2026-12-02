@@ -1,0 +1,173 @@
+"""Turns a recording into samples of the HUD and splits the run into floors."""
+
+from collections.abc import Callable
+from dataclasses import dataclass, field
+from itertools import pairwise
+
+import numpy as np
+
+from mine_analyzer import hud, video
+
+Log = Callable[[str], None]
+
+
+@dataclass
+class Sample:
+    """What the HUD showed at one moment of the video."""
+
+    time: float  # seconds from the start of the video file
+    brightness: float
+    hud_visible: bool = False  # clock, floor box and both bars were found
+    floor: int | None = None
+    clock: int | None = None  # in-game minutes after midnight
+    health: float | None = None  # 0..1
+    energy: float | None = None  # 0..1
+    floor_box: hud.Box | None = None
+    health_box: hud.Box | None = None
+    energy_box: hud.Box | None = None
+
+
+@dataclass
+class FloorVisit:
+    """One continuous stay on one floor."""
+
+    floor: int
+    first_seen: float  # first sample showing this floor
+    last_seen: float  # last sample showing this floor
+    samples: list[Sample] = field(default_factory=list)
+    entered_at: float = 0.0  # when the floor started (after the fade-in)
+    left_at: float = 0.0  # when the next floor started, or the last sample
+    fade_at: float | None = None  # darkest moment of the fade that led to the next floor
+    partial_start: bool = False  # the clip started while already on this floor
+    partial_end: bool = False  # the clip ended on this floor
+
+    @property
+    def seconds(self) -> float:
+        return round(self.left_at - self.entered_at, 2)
+
+
+class _OcrCache:
+    """Reuses the last OCR result while the text pixels stay (almost) the same.
+
+    The floor number and clock only change a few times per clip, so most frames
+    need no OCR call at all.
+    """
+
+    def __init__(self, tolerance: float = 0.03) -> None:
+        self.tolerance = tolerance
+        self._last_pixels: np.ndarray | None = None
+        self._last_value: int | None = None
+        self.calls = 0
+
+    def read(self, pixels: np.ndarray, reader: Callable[[], int | None]) -> int | None:
+        last = self._last_pixels
+        if last is not None and last.shape == pixels.shape:
+            changed = np.count_nonzero(last != pixels) / max(1, np.count_nonzero(last | pixels))
+            if changed < self.tolerance:
+                return self._last_value
+        self.calls += 1
+        self._last_pixels, self._last_value = pixels, reader()
+        return self._last_value
+
+
+def read_sample(
+    time_s: float, frame: np.ndarray, floor_cache: _OcrCache, clock_cache: _OcrCache
+) -> Sample:
+    sample = Sample(time=round(time_s, 3), brightness=round(hud.brightness(frame), 1))
+    panel = hud.find_clock_panel(frame)
+    if panel is None:
+        return sample
+    floor_box = hud.find_floor_box(frame, panel.scale)
+    bars = hud.find_bars(frame, panel.scale)
+    if floor_box is None or bars is None:
+        return sample
+    sample.hud_visible = True
+    sample.floor_box = floor_box
+    sample.health_box, sample.energy_box = bars[0].box, bars[1].box
+    sample.health, sample.energy = bars[0].fraction, bars[1].fraction
+    floor_crop = hud.crop(frame, floor_box)
+    sample.floor = floor_cache.read(hud.digit_pixels(floor_crop), lambda: hud.read_floor(floor_crop))
+    time_crop = hud.crop(frame, panel.time_box)
+    sample.clock = clock_cache.read(
+        hud.clock_text_pixels(time_crop), lambda: hud.read_clock(time_crop)
+    )
+    return sample
+
+
+def collect_samples(
+    path: str,
+    info: video.VideoInfo,
+    sample_fps: float,
+    start: float = 0.0,
+    duration: float | None = None,
+    log: Log = print,
+) -> list[Sample]:
+    floor_cache, clock_cache = _OcrCache(), _OcrCache()
+    samples: list[Sample] = []
+    hidden_since: float | None = None
+    last_floor: int | None = None
+    for time_s, frame in video.iter_frames(path, info, sample_fps, start, duration):
+        sample = read_sample(time_s, frame, floor_cache, clock_cache)
+        if not sample.hud_visible and hidden_since is None:
+            hidden_since = sample.time
+        if sample.hud_visible and hidden_since is not None:
+            log(f"HUD hidden {clock(hidden_since)}-{clock(sample.time)} (menu, fade or overlay)")
+            hidden_since = None
+        if sample.floor is not None and sample.floor != last_floor:
+            log(f"floor {sample.floor} read at {clock(sample.time)}")
+            last_floor = sample.floor
+        samples.append(sample)
+    if hidden_since is not None:
+        log(f"HUD hidden from {clock(hidden_since)} to the end")
+    log(f"read {len(samples)} frames · {floor_cache.calls + clock_cache.calls} OCR calls")
+    return samples
+
+
+def clock(seconds: float) -> str:
+    """Video time as mm:ss.s."""
+    minutes, secs = divmod(seconds, 60)
+    return f"{int(minutes):02d}:{secs:04.1f}"
+
+
+def stable_floor_runs(samples: list[Sample], min_run: int = 2) -> list[tuple[int, list[Sample]]]:
+    """Group readings into runs of one floor, dropping short misreads.
+
+    A run shorter than min_run readings is treated as an OCR mistake unless it is the
+    only reading at the very end of the clip.
+    """
+    readings = [s for s in samples if s.hud_visible and s.floor is not None]
+    runs: list[tuple[int, list[Sample]]] = []
+    for sample in readings:
+        if runs and runs[-1][0] == sample.floor:
+            runs[-1][1].append(sample)
+        else:
+            runs.append((sample.floor, [sample]))
+    kept = [run for i, run in enumerate(runs) if len(run[1]) >= min_run or i == len(runs) - 1]
+    merged: list[tuple[int, list[Sample]]] = []
+    for floor, run in kept:
+        if merged and merged[-1][0] == floor:
+            merged[-1][1].extend(run)
+        else:
+            merged.append((floor, list(run)))
+    return merged
+
+
+def split_floors(samples: list[Sample]) -> list[FloorVisit]:
+    """Split the samples into floor visits, timing each change by its fade to black."""
+    runs = stable_floor_runs(samples)
+    visits = [FloorVisit(floor, run[0].time, run[-1].time, run) for floor, run in runs]
+    if not visits:
+        return []
+    for current, following in pairwise(visits):
+        between = [s for s in samples if current.last_seen < s.time < following.first_seen]
+        if between:
+            darkest = min(between, key=lambda s: s.brightness)
+            current.fade_at = darkest.time
+        following.entered_at = following.first_seen
+        current.left_at = following.first_seen
+    first, last = visits[0], visits[-1]
+    first.entered_at = first.first_seen
+    first.partial_start = True
+    last.left_at = last.last_seen
+    last.partial_end = True
+    return visits
