@@ -169,6 +169,17 @@ def stable_floor_runs(samples: list[Sample], min_run: int = 2) -> list[tuple[int
         else:
             runs.append((sample.floor, [sample]))
     kept = [run for i, run in enumerate(runs) if len(run[1]) >= min_run or i == len(runs) - 1]
+    # A short reading between two runs of the same floor (42, 4, 42) is a misread too:
+    # nobody leaves a floor and comes back within a second and a half.
+    kept = [
+        run
+        for i, run in enumerate(kept)
+        if not (
+            0 < i < len(kept) - 1
+            and kept[i - 1][0] == kept[i + 1][0] != run[0]
+            and run[1][-1].time - run[1][0].time < 1.5
+        )
+    ]
     merged: list[tuple[int, list[Sample]]] = []
     for floor, run in kept:
         if merged and merged[-1][0] == floor:
@@ -218,12 +229,17 @@ def smooth(values: list[float], window: int = 3) -> list[float]:
 
 
 def health_drops(
-    visits: list[FloorVisit], threshold: float = 0.006, merge_seconds: float = 1.0
+    visits: list[FloorVisit],
+    threshold: float = 0.012,
+    heal_threshold: float = 0.02,
+    merge_seconds: float = 1.0,
 ) -> list[HealthDrop]:
     """Moments where the health bar fell by at least `threshold` of its length.
 
-    The default is about one pixel of the bar at 1280 px frame width, so even a
-    small hit counts. Readings are smoothed first, so a one-frame flicker is not a hit.
+    The default is about two pixels of the bar at 1280 px frame width. The bar edge
+    can flicker by one pixel for many seconds, so the level only moves up again after
+    a real rise (eating), not after a one-pixel wiggle. The bar slides down over a
+    few frames, so drops less than merge_seconds apart count as one hit.
     """
     drops: list[HealthDrop] = []
     for visit in visits:
@@ -231,22 +247,27 @@ def health_drops(
         if len(visible) < 2:
             continue
         levels = smooth([s.health for s in visible])
-        peak, peak_index = levels[0], 0
+        reference, reference_index = levels[0], 0  # the last level we are sure of
         last_drop_end = -1e9
         for i in range(1, len(levels)):
-            if levels[i] > peak:
-                peak, peak_index = levels[i], i  # healed: measure from here
-            elif peak - levels[i] >= threshold:
-                first_lower = next(j for j in range(peak_index + 1, i + 1) if levels[j] < peak)
+            if levels[i] >= reference + heal_threshold:
+                reference, reference_index = levels[i], i  # ate or drank
+            elif levels[i] <= reference - threshold:
+                # the hit starts where the bar first fell clearly, not at an earlier flicker
+                start = next(
+                    j
+                    for j in range(reference_index + 1, i + 1)
+                    if levels[j] <= reference - threshold / 2
+                )
                 recent = drops[-1] if drops and drops[-1].floor == visit.floor else None
-                if recent and visible[first_lower].time - last_drop_end <= merge_seconds:
+                if recent and visible[start].time - last_drop_end <= merge_seconds:
                     recent.after = levels[i]  # the bar is still sliding down from the same hit
                 else:
                     drops.append(
-                        HealthDrop(visible[first_lower].time, visit.floor, round(peak, 3), levels[i])
+                        HealthDrop(visible[start].time, visit.floor, round(reference, 3), levels[i])
                     )
                 last_drop_end = visible[i].time
-                peak, peak_index = levels[i], i
+                reference, reference_index = levels[i], i
     return drops
 
 

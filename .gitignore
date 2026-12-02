@@ -14,3 +14,6 @@ output/
 jobs/
 demo-video/recordings/
 demo-video/video/
+demo-video/work/
+test_videos/
+.DS_Store

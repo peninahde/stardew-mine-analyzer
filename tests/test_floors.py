@@ -115,3 +115,15 @@ def test_pickup_tracker_counts_new_popups_only():
     assert tracker.update([coal, iron]) == 1
     assert tracker.update([]) == 0  # pop-ups faded
     assert tracker.update([iron]) == 1  # picked up again after fading
+
+
+def test_short_misread_between_same_floor_is_dropped():
+    samples = make([(0, 42), (0.25, 42), (0.5, 4), (0.75, 4), (1.0, 42), (1.25, 42)])
+    assert [v.floor for v in split_floors(samples)] == [42]
+
+
+def test_one_pixel_flicker_is_not_a_hit():
+    from mine_analyzer.analyze import health_drops
+
+    flicker = [0.891, 0.891, 0.891, 0.884, 0.884, 0.884, 0.891, 0.891, 0.891, 0.884, 0.884, 0.884]
+    assert health_drops(split_floors(bar_samples(flicker))) == []
