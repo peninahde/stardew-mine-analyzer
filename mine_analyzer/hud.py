@@ -4,9 +4,8 @@ Every element is found by its own colours instead of fixed pixel positions,
 so different iPad models and UI zoom levels still work.
 """
 
-from dataclasses import dataclass
-
 import re
+from dataclasses import dataclass
 
 import cv2
 import numpy as np

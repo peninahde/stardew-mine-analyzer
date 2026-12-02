@@ -19,6 +19,6 @@ def make_frame(health: float = 1.0, energy: float = 1.0, with_hud: bool = True) 
         top, bottom = 748, 880
         frame[top - 4 : bottom + 4, x - 4 : x + 20] = (20, 90, 200)  # orange frame
         frame[top:bottom, x : x + 16] = (102, 172, 230)  # tan empty part
-        filled = int(round((bottom - top) * fraction))
+        filled = round((bottom - top) * fraction)
         frame[bottom - filled : bottom, x : x + 16] = (0, 220, 0)  # green fill
     return frame

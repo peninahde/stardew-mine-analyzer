@@ -33,7 +33,7 @@ def probe(path: str) -> VideoInfo:
     """Read size, frame rate, duration and audio presence with ffprobe."""
     require_tool("ffprobe")
     cmd = ["ffprobe", "-v", "error", "-print_format", "json", "-show_streams", "-show_format", path]
-    result = subprocess.run(cmd, capture_output=True, text=True)
+    result = subprocess.run(cmd, capture_output=True, text=True, check=False)
     if result.returncode != 0:
         raise VideoError(f"Could not read video '{path}': {result.stderr.strip() or 'unknown error'}")
     data = json.loads(result.stdout)
