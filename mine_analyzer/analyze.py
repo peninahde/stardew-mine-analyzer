@@ -106,6 +106,7 @@ def collect_samples(
     samples: list[Sample] = []
     hidden_since: float | None = None
     last_floor: int | None = None
+    pending: Sample | None = None
     for time_s, frame in video.iter_frames(path, info, sample_fps, start, duration):
         sample = read_sample(time_s, frame, floor_cache, clock_cache)
         if not sample.hud_visible and hidden_since is None:
@@ -113,9 +114,13 @@ def collect_samples(
         if sample.hud_visible and hidden_since is not None:
             log(f"HUD hidden {clock(hidden_since)}-{clock(sample.time)} (menu, fade or overlay)")
             hidden_since = None
+        # Log a floor once it is read twice in a row, so one-frame misreads stay quiet
         if sample.floor is not None and sample.floor != last_floor:
-            log(f"floor {sample.floor} read at {clock(sample.time)}")
-            last_floor = sample.floor
+            if pending and pending.floor == sample.floor:
+                log(f"floor {sample.floor} read at {clock(pending.time)}")
+                last_floor, pending = sample.floor, None
+            else:
+                pending = sample
         samples.append(sample)
     if hidden_since is not None:
         log(f"HUD hidden from {clock(hidden_since)} to the end")
@@ -233,8 +238,9 @@ def floor_stats(visit: FloorVisit, samples: list[Sample], sample_fps: float) -> 
     health = smooth([s.health for s in visible]) if visible else []
     energy = smooth([s.energy for s in visible]) if visible else []
     clocks = [s.clock for s in visit.samples if s.clock is not None]
+    # Only gaps inside the stay count; the fade between floors is not a menu
     hidden = [
-        s for s in samples if visit.entered_at <= s.time < visit.left_at and not s.hud_visible
+        s for s in samples if visit.first_seen < s.time < visit.last_seen and not s.hud_visible
     ]
     return FloorStats(
         health_start=health[0] if health else None,
