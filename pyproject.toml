@@ -1,0 +1,30 @@
+[project]
+name = "stardew-mine-analyzer"
+version = "0.1.0"
+description = "Analyzes Stardew Valley mine runs from gameplay recordings."
+requires-python = ">=3.12,<3.14"
+dependencies = [
+    "numpy>=2.0",
+    "opencv-python-headless>=4.10",
+    "pandas>=2.2",
+    "pytesseract>=0.3.13",
+]
+
+[project.scripts]
+mine-analyzer = "mine_analyzer.cli:main"
+
+[dependency-groups]
+dev = ["pytest>=8,<10", "ruff"]
+
+[build-system]
+requires = ["hatchling"]
+build-backend = "hatchling.build"
+
+[tool.hatch.build.targets.wheel]
+packages = ["mine_analyzer"]
+
+[tool.pytest.ini_options]
+testpaths = ["tests"]
+
+[tool.ruff]
+line-length = 100

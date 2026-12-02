@@ -1,0 +1,14 @@
+.venv/
+__pycache__/
+.pytest_cache/
+.ruff_cache/
+.env
+# Recordings and generated output stay out of Git
+*.mp4
+*.MP4
+*.mov
+*.MOV
+*.m4v
+*.webm
+output/
+jobs/
