@@ -261,7 +261,11 @@ function buildTimeline() {
 
 for (const id of ["back-1", "back-2"]) {
   $(id).addEventListener("click", () => {
-    $("video").removeAttribute("src");
+    // Stop and unload the clip, otherwise Safari keeps playing its audio in the background
+    const video = $("video");
+    video.pause();
+    video.removeAttribute("src");
+    video.load();
     $("upload-form").reset();
     $("drop-title").textContent = "Drop an iPad screen recording here";
     $("meta").textContent = "iPad layout";

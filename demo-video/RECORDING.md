@@ -1,6 +1,6 @@
 # What to film: Stardew Mine Analyzer demo
 
-You film **5 short silent clips and 1 screenshot**. No talking: explainroo adds the voice,
+You film **4 short silent clips and 1 screenshot**. No talking: explainroo adds the voice,
 title cards, the stack diagram and the zooms, the same way as the patchwork and
 sessions-lens videos. Filming time about 20 minutes.
 
@@ -12,7 +12,6 @@ Recordings stay out of Git and the ZIP (see `.gitignore`).
 | A | `clip-a-upload-ice.mov` | upload and live log, recording 1 (ice) | 1–2 min (waiting is cut) |
 | B | `clip-b-results-ice.mov` | results tour and the check, recording 1 | ~1.5 min |
 | C | `clip-c-lava.mov` | upload, results and the check, recording 2 (lava) | ~1.5 min |
-| D | `clip-d-missed.mov` | something the program missed | ~30 s |
 | E | `clip-e-terminal.mov` | the same analyzer in the terminal, and the tests | ~40 s |
 | — | `shot-before-fix.png` | the technical decision: the old "10 floors, 31 → 35" result | screenshot |
 
@@ -72,14 +71,10 @@ On the ice results page:
 4. Click the green diamond on floor 92 (energy jumps up). Play 2 s.
 5. Scroll the table once.
 
-## D. `clip-d-missed.mov`: something the program missed
+## What the program misses (not filmed)
 
-In either results page, go to a moment where you pick up the **same item twice** while its
-pop-up is still on screen (the small number on the icon goes from 1 to 2). Play it.
-The analyzer counts that pop-up only once. Pause with the pop-up visible.
-
-If you can't find one, film the inventory moment instead: a row with
-**HUD hidden** in its notes, play the moment the menu covers the HUD.
+Explained in the narration over a still frame: picking up more of an item while its
+pop-up is still on screen only raises the small number on the icon, so it is not counted again.
 
 ## E. `clip-e-terminal.mov`: terminal and tests
 
@@ -91,9 +86,8 @@ uv run mine-analyzer --help
 
 Hold 3 s on the "Input:" paragraph.
 
-```bash
-uv run mine-analyzer ~/path/to/stardew_mines_ice.MP4
-```
+Type `uv run mine-analyzer ` (with a space), drag `stardew_mines_ice.MP4` from Finder
+into the window to paste its path, then press Enter.
 
 Let it finish; hold 3 s on the table and the answer line.
 
