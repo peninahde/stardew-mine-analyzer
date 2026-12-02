@@ -1,22 +1,21 @@
 from mine_analyzer.report import floor_table, summarize
 
 
-def floor(number, seconds, health_change, complete=True, energy_change=-1.0):
+def floor(number, seconds, health_lost, complete=True, energy_used=1.0):
     return {
         "floor": number,
         "entered_at": 0.0,
         "seconds": seconds,
         "complete": complete,
-        "health_change": health_change,
-        "energy_change": energy_change,
-        "game_clock_start": "9:00 am",
-        "game_clock_end": "9:10 am",
+        "health_lost": health_lost,
+        "hits": 1 if health_lost else 0,
+        "energy_used": energy_used,
         "notes": "",
     }
 
 
 def test_summary_uses_complete_floors_for_timing():
-    floors = [floor(1, 50, 0, complete=False), floor(2, 20, -10), floor(3, 30, -4), floor(4, 5, 0, False)]
+    floors = [floor(1, 50, 0, complete=False), floor(2, 20, 10), floor(3, 30, 4), floor(4, 5, 0, False)]
     summary = summarize(floors, drops=[{}, {}])
     assert summary["slowest_floor"] == 3
     assert summary["avg_seconds_per_floor"] == 25
@@ -33,5 +32,5 @@ def test_summary_with_no_damage():
 
 
 def test_table_has_one_row_per_floor():
-    table = floor_table([floor(1, 10, 0), floor(2, 12, -3)])
+    table = floor_table([floor(1, 10, 0), floor(2, 12, 3)])
     assert list(table["Floor"]) == [1, 2]

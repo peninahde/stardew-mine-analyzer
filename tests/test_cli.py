@@ -17,11 +17,6 @@ def test_parse_time_rejects(text):
         cli.parse_time(text)
 
 
-def test_is_link():
-    assert sources.is_link("https://youtube.com/watch?v=x")
-    assert not sources.is_link("run.mp4")
-
-
 def test_missing_file(tmp_path):
     with pytest.raises(VideoError, match="File not found"):
         sources.check_local_file(str(tmp_path / "none.mp4"))

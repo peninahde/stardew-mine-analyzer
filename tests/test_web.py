@@ -16,15 +16,10 @@ def test_page_is_served(client):
     assert "Stardew Mine Analyzer" in response.text
 
 
-def test_needs_file_or_link(client):
-    response = client.post("/api/jobs", data={"link": ""})
+def test_needs_a_recording(client):
+    response = client.post("/api/jobs", data={"start": ""})
     assert response.status_code == 400
-    assert "Choose a video file" in response.json()["detail"]
-
-
-def test_rejects_bad_link(client):
-    response = client.post("/api/jobs", data={"link": "not a link"})
-    assert response.status_code == 400
+    assert "Choose a screen recording" in response.json()["detail"]
 
 
 def test_rejects_wrong_file_type(client, tmp_path):
@@ -34,7 +29,9 @@ def test_rejects_wrong_file_type(client, tmp_path):
 
 
 def test_rejects_bad_start_time(client):
-    response = client.post("/api/jobs", data={"link": "https://x.y", "start": "abc"})
+    response = client.post(
+        "/api/jobs", data={"start": "abc"}, files={"clip": ("run.mp4", b"x")}
+    )
     assert response.status_code == 400
 
 

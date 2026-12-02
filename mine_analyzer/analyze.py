@@ -17,9 +17,8 @@ class Sample:
 
     time: float  # seconds from the start of the video file
     brightness: float
-    hud_visible: bool = False  # clock, floor box and both bars were found
+    hud_visible: bool = False  # clock panel, floor box and both bars were found
     floor: int | None = None
-    clock: int | None = None  # in-game minutes after midnight
     health: float | None = None  # 0..1
     energy: float | None = None  # 0..1
     floor_box: hud.Box | None = None
@@ -46,18 +45,14 @@ class FloorVisit:
         return round(self.left_at - self.entered_at, 2)
 
 
-class _OcrCache:
-    """Reuses the last OCR result while the text pixels stay (almost) the same.
-
-    The floor number and clock only change a few times per clip, so most frames
-    need no OCR call at all.
-    """
+class _ReadCache:
+    """Reuses the last floor reading while the digit pixels stay (almost) the same."""
 
     def __init__(self, tolerance: float = 0.03) -> None:
         self.tolerance = tolerance
         self._last_pixels: np.ndarray | None = None
         self._last_value: int | None = None
-        self.calls = 0
+        self.reads = 0
 
     def read(self, pixels: np.ndarray, reader: Callable[[], int | None]) -> int | None:
         last = self._last_pixels
@@ -65,14 +60,12 @@ class _OcrCache:
             changed = np.count_nonzero(last != pixels) / max(1, np.count_nonzero(last | pixels))
             if changed < self.tolerance:
                 return self._last_value
-        self.calls += 1
+        self.reads += 1
         self._last_pixels, self._last_value = pixels, reader()
         return self._last_value
 
 
-def read_sample(
-    time_s: float, frame: np.ndarray, floor_cache: _OcrCache, clock_cache: _OcrCache
-) -> Sample:
+def read_sample(time_s: float, frame: np.ndarray, floor_cache: _ReadCache) -> Sample:
     sample = Sample(time=round(time_s, 3), brightness=round(hud.brightness(frame), 1))
     panel = hud.find_clock_panel(frame)
     if panel is None:
@@ -87,10 +80,6 @@ def read_sample(
     sample.health, sample.energy = bars[0].fraction, bars[1].fraction
     floor_crop = hud.crop(frame, floor_box)
     sample.floor = floor_cache.read(hud.digit_pixels(floor_crop), lambda: hud.read_floor(floor_crop))
-    time_crop = hud.crop(frame, panel.time_box)
-    sample.clock = clock_cache.read(
-        hud.clock_text_pixels(time_crop), lambda: hud.read_clock(time_crop)
-    )
     return sample
 
 
@@ -106,13 +95,13 @@ def collect_samples(
     """Read every sampled frame. progress(fraction) is called as frames are read."""
     end = info.duration if duration is None else min(info.duration, start + duration)
     span = max(end - start, 0.001)
-    floor_cache, clock_cache = _OcrCache(), _OcrCache()
+    floor_cache = _ReadCache()
     samples: list[Sample] = []
     hidden_since: float | None = None
     last_floor: int | None = None
     pending: Sample | None = None
     for time_s, frame in video.iter_frames(path, info, sample_fps, start, duration):
-        sample = read_sample(time_s, frame, floor_cache, clock_cache)
+        sample = read_sample(time_s, frame, floor_cache)
         if not sample.hud_visible and hidden_since is None:
             hidden_since = sample.time
         if sample.hud_visible and hidden_since is not None:
@@ -130,7 +119,7 @@ def collect_samples(
             progress(min(1.0, (sample.time - start) / span))
     if hidden_since is not None:
         log(f"HUD hidden from {clock(hidden_since)} to the end")
-    log(f"read {len(samples)} frames · {floor_cache.calls + clock_cache.calls} OCR calls")
+    log(f"read {len(samples)} frames · {floor_cache.reads} floor-number reads")
     return samples
 
 
@@ -143,7 +132,7 @@ def clock(seconds: float) -> str:
 def stable_floor_runs(samples: list[Sample], min_run: int = 2) -> list[tuple[int, list[Sample]]]:
     """Group readings into runs of one floor, dropping short misreads.
 
-    A run shorter than min_run readings is treated as an OCR mistake unless it is the
+    A run shorter than min_run readings is treated as a misread unless it is the
     only reading at the very end of the clip.
     """
     readings = [s for s in samples if s.hud_visible and s.floor is not None]
@@ -202,11 +191,13 @@ def smooth(values: list[float], window: int = 3) -> list[float]:
     return [float(np.median(values[max(0, i - half) : i + half + 1])) for i in range(len(values))]
 
 
-def health_drops(visits: list[FloorVisit], threshold: float = 0.012) -> list[HealthDrop]:
+def health_drops(
+    visits: list[FloorVisit], threshold: float = 0.006, merge_seconds: float = 1.0
+) -> list[HealthDrop]:
     """Moments where the health bar fell by at least `threshold` of its length.
 
-    The default is about two pixels of the bar at 1280 px frame width, so a single
-    small hit counts while one-pixel noise does not.
+    The default is about one pixel of the bar at 1280 px frame width, so even a
+    small hit counts. Readings are smoothed first, so a one-frame flicker is not a hit.
     """
     drops: list[HealthDrop] = []
     for visit in visits:
@@ -215,14 +206,20 @@ def health_drops(visits: list[FloorVisit], threshold: float = 0.012) -> list[Hea
             continue
         levels = smooth([s.health for s in visible])
         peak, peak_index = levels[0], 0
+        last_drop_end = -1e9
         for i in range(1, len(levels)):
             if levels[i] > peak:
                 peak, peak_index = levels[i], i  # healed: measure from here
             elif peak - levels[i] >= threshold:
                 first_lower = next(j for j in range(peak_index + 1, i + 1) if levels[j] < peak)
-                drops.append(
-                    HealthDrop(visible[first_lower].time, visit.floor, round(peak, 3), levels[i])
-                )
+                recent = drops[-1] if drops and drops[-1].floor == visit.floor else None
+                if recent and visible[first_lower].time - last_drop_end <= merge_seconds:
+                    recent.after = levels[i]  # the bar is still sliding down from the same hit
+                else:
+                    drops.append(
+                        HealthDrop(visible[first_lower].time, visit.floor, round(peak, 3), levels[i])
+                    )
+                last_drop_end = visible[i].time
                 peak, peak_index = levels[i], i
     return drops
 
@@ -231,19 +228,22 @@ def health_drops(visits: list[FloorVisit], threshold: float = 0.012) -> list[Hea
 class FloorStats:
     health_start: float | None
     health_end: float | None
-    health_min: float | None
+    health_lost: float  # sum of the health drops on this floor (healing is not subtracted)
+    hits: int
     energy_start: float | None
     energy_end: float | None
-    clock_start: int | None
-    clock_end: int | None
+    energy_used: float  # sum of the energy decreases on this floor (eating is not subtracted)
     hidden_seconds: float  # time on this floor with the HUD hidden (menus)
 
 
-def floor_stats(visit: FloorVisit, samples: list[Sample], sample_fps: float) -> FloorStats:
+def floor_stats(
+    visit: FloorVisit, samples: list[Sample], drops: list[HealthDrop], sample_fps: float
+) -> FloorStats:
     visible = [s for s in visit.samples if s.health is not None]
     health = smooth([s.health for s in visible]) if visible else []
     energy = smooth([s.energy for s in visible]) if visible else []
-    clocks = [s.clock for s in visit.samples if s.clock is not None]
+    own_drops = [d for d in drops if visit.first_seen <= d.time <= visit.last_seen]
+    energy_used = sum(max(0.0, a - b) for a, b in pairwise(energy))
     # Only gaps inside the stay count; the fade between floors is not a menu
     hidden = [
         s for s in samples if visit.first_seen < s.time < visit.last_seen and not s.hud_visible
@@ -251,10 +251,10 @@ def floor_stats(visit: FloorVisit, samples: list[Sample], sample_fps: float) -> 
     return FloorStats(
         health_start=health[0] if health else None,
         health_end=health[-1] if health else None,
-        health_min=min(health) if health else None,
+        health_lost=round(sum(d.amount for d in own_drops), 3),
+        hits=len(own_drops),
         energy_start=energy[0] if energy else None,
         energy_end=energy[-1] if energy else None,
-        clock_start=clocks[0] if clocks else None,
-        clock_end=clocks[-1] if clocks else None,
+        energy_used=round(energy_used, 3),
         hidden_seconds=round(len(hidden) / sample_fps, 2),
     )

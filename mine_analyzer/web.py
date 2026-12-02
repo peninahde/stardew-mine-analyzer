@@ -17,7 +17,7 @@ from fastapi import FastAPI, File, Form, HTTPException, UploadFile
 from fastapi.responses import FileResponse, StreamingResponse
 from fastapi.staticfiles import StaticFiles
 
-from mine_analyzer import cli, ocr_check, report, sources
+from mine_analyzer import cli, report, sources
 from mine_analyzer.video import VideoError
 
 STATIC = Path(__file__).parent / "static"
@@ -45,17 +45,12 @@ class Job:
 jobs: dict[str, Job] = {}
 
 
-def _run_job(job: Job, source: str, is_link: bool, start: float, duration: float | None) -> None:
+def _run_job(job: Job, source: str, start: float, duration: float | None) -> None:
     def log(line: str) -> None:
         job.log.append(line)
 
     try:
-        ocr_check.require_tesseract()
-        if is_link:
-            log(f"downloading {source} …")
-            path = sources.download_link(source, job.folder())
-        else:
-            path = sources.check_local_file(source)
+        path = sources.check_local_file(source)
         job.video_path = Path(path)
         result = report.run(
             path, job.name, job.folder() / "results", 4.0, start, duration, log,
@@ -87,35 +82,26 @@ def _parse_optional_time(value: str, label: str) -> float | None:
 @app.post("/api/jobs")
 async def create_job(
     clip: Annotated[UploadFile | None, File()] = None,
-    link: Annotated[str, Form()] = "",
     start: Annotated[str, Form()] = "",
     duration: Annotated[str, Form()] = "",
 ) -> dict:
     start_s = _parse_optional_time(start, "Start") or 0.0
     duration_s = _parse_optional_time(duration, "Length")
-    has_file = clip is not None and clip.filename
-    if not has_file and not link.strip():
-        raise HTTPException(400, "Choose a video file or paste a link.")
-    if has_file:
-        suffix = Path(clip.filename).suffix.lower()
-        if suffix not in sources.ACCEPTED_EXTENSIONS:
-            accepted = ", ".join(sorted(sources.ACCEPTED_EXTENSIONS))
-            raise HTTPException(400, f"'{clip.filename}' is not a supported video type ({accepted}).")
-    elif not sources.is_link(link):
-        raise HTTPException(400, "The link must start with http:// or https://")
-    job = Job(id=uuid.uuid4().hex[:12], name="")
+    if clip is None or not clip.filename:
+        raise HTTPException(400, "Choose a screen recording to analyze.")
+    suffix = Path(clip.filename).suffix.lower()
+    if suffix not in sources.ACCEPTED_EXTENSIONS:
+        accepted = ", ".join(sorted(sources.ACCEPTED_EXTENSIONS))
+        raise HTTPException(400, f"'{clip.filename}' is not a supported video type ({accepted}).")
+    job = Job(id=uuid.uuid4().hex[:12], name=clip.filename)
     job.folder().mkdir(parents=True, exist_ok=True)
-    if has_file:
-        target = job.folder() / f"input{suffix}"
-        with target.open("wb") as out:
-            while chunk := await clip.read(1024 * 1024):
-                out.write(chunk)
-        job.name, source, is_link = clip.filename, str(target), False
-    else:
-        job.name, source, is_link = link.strip(), link.strip(), True
+    target = job.folder() / f"input{suffix}"
+    with target.open("wb") as out:
+        while chunk := await clip.read(1024 * 1024):
+            out.write(chunk)
     jobs[job.id] = job
     thread = threading.Thread(
-        target=_run_job, args=(job, source, is_link, start_s, duration_s), daemon=True
+        target=_run_job, args=(job, str(target), start_s, duration_s), daemon=True
     )
     thread.start()
     return {"id": job.id}

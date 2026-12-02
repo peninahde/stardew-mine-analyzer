@@ -65,12 +65,24 @@ def test_one_frame_glitch_is_not_a_drop():
 
 
 def test_floor_stats_start_end():
-    from mine_analyzer.analyze import floor_stats
+    from mine_analyzer.analyze import floor_stats, health_drops
 
-    samples = bar_samples([1.0, 1.0, 0.9, 0.9, 0.9])
-    visit = split_floors(samples)[0]
-    stats = floor_stats(visit, samples, sample_fps=4)
+    # hit, eat food, hit again: lost health counts both hits, not the net change
+    samples = bar_samples([1.0, 1.0, 0.8, 0.8, 0.8, 1.0, 1.0, 1.0, 0.7, 0.7, 0.7])
+    visits = split_floors(samples)
+    drops = health_drops(visits)
+    stats = floor_stats(visits[0], samples, drops, sample_fps=4)
     assert stats.health_start == 1.0
-    assert stats.health_end == 0.9
-    assert stats.health_min == 0.9
+    assert stats.health_end == 0.7
+    assert stats.hits == 2
+    assert abs(stats.health_lost - 0.5) < 1e-9
     assert stats.hidden_seconds == 0
+
+
+def test_bar_sliding_over_two_frames_is_one_hit():
+    from mine_analyzer.analyze import health_drops
+
+    samples = bar_samples([1.0, 1.0, 1.0, 0.99, 0.98, 0.98, 0.98, 0.98, 0.98, 0.98, 0.98])
+    drops = health_drops(split_floors(samples))
+    assert len(drops) == 1
+    assert drops[0].after == 0.98

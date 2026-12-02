@@ -29,9 +29,3 @@ def test_bar_fractions(health, energy):
     assert bars is not None
     assert bars[0].fraction == pytest.approx(health, abs=0.03)
     assert bars[1].fraction == pytest.approx(energy, abs=0.03)
-
-
-def test_format_clock():
-    assert hud.format_clock(9 * 60 + 20) == "9:20 am"
-    assert hud.format_clock(25 * 60) == "1:00 am"
-    assert hud.format_clock(None) == "?"

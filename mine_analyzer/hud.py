@@ -4,17 +4,18 @@ Every element is found by its own colours instead of fixed pixel positions,
 so different iPad models and UI zoom levels still work.
 """
 
-import re
 from dataclasses import dataclass
 
 import cv2
 import numpy as np
-import pytesseract
+
+from mine_analyzer import digits
 
 Box = tuple[int, int, int, int]  # x, y, width, height
 
 # Colours sampled from iPad recordings (BGR order, as OpenCV uses)
 CLOCK_FACE_BGR = np.array([115, 200, 254])  # parchment inside the date and time boxes
+# (the clock panel is only used to find the HUD and its size; its text is not read)
 FLOOR_BOX_BGR = np.array([33, 33, 49])  # dark inside of the floor-number box
 REFERENCE_CLOCK_HEIGHT = 28.4  # date-box height at 1280 px frame width, normal zoom
 
@@ -96,32 +97,15 @@ def digit_pixels(crop: np.ndarray) -> np.ndarray:
     return (hsv[:, :, 1] > 110) & (hsv[:, :, 2] > 140)
 
 
-def clock_text_pixels(time_crop: np.ndarray) -> np.ndarray:
-    """True where the dark clock text is (the box border is trimmed off)."""
-    gray = cv2.cvtColor(time_crop, cv2.COLOR_BGR2GRAY)
-    inner = gray[3:-3, 4:-4] if gray.shape[0] > 8 and gray.shape[1] > 10 else gray
-    return inner < 110
-
-
-def ocr_image(pixels: np.ndarray, glyph_height: int = 48, pad: int = 24) -> np.ndarray | None:
-    """Black text on white, cropped to the text and scaled to a size Tesseract reads well."""
-    ys, xs = np.nonzero(pixels)
-    if len(ys) == 0:
-        return None
-    tight = pixels[ys.min() : ys.max() + 1, xs.min() : xs.max() + 1]
-    image = np.where(tight, 0, 255).astype(np.uint8)
-    factor = glyph_height / image.shape[0]
-    image = cv2.resize(image, None, fx=factor, fy=factor, interpolation=cv2.INTER_NEAREST)
-    # A light blur rounds the pixel-art corners, which Tesseract misreads less often
-    image = cv2.GaussianBlur(image, (3, 3), 0)
-    return cv2.copyMakeBorder(image, pad, pad, pad, pad, cv2.BORDER_CONSTANT, value=255)
-
-
 def _fill_mask(hsv: np.ndarray) -> np.ndarray:
-    """Pixels coloured like a bar's fill: green, yellow or red (not the orange frame)."""
+    """Pixels coloured like a bar's fill: green, yellow, orange or red.
+
+    The fill turns from green through yellow and orange to red as the bar empties.
+    The bar's dark-orange frame (hue 8-15) is left out.
+    """
     hue, sat, val = hsv[:, :, 0], hsv[:, :, 1], hsv[:, :, 2]
-    fill_hue = (hue < 7) | ((hue >= 24) & (hue <= 90)) | (hue > 170)
-    return fill_hue & (sat > 150) & (val > 170)
+    fill_hue = (hue < 7) | ((hue >= 18) & (hue <= 90)) | (hue > 170)
+    return fill_hue & (sat > 180) & (val > 170)
 
 
 def _empty_mask(hsv: np.ndarray) -> np.ndarray:
@@ -136,6 +120,7 @@ def find_bars(frame: np.ndarray, scale: float) -> tuple[Bar, Bar] | None:
     left, top = int(width * 0.85), int(height * 0.5)
     hsv = cv2.cvtColor(frame[top:, left:], cv2.COLOR_BGR2HSV)
     fill, empty = _fill_mask(hsv), _empty_mask(hsv)
+    empty_only = empty & ~fill
     inside = cv2.morphologyEx(
         (fill | empty).astype(np.uint8), cv2.MORPH_CLOSE, np.ones((3, 1), np.uint8)
     )
@@ -149,8 +134,11 @@ def find_bars(frame: np.ndarray, scale: float) -> tuple[Bar, Bar] | None:
     )
     bars = []
     for x, y, w, h in (health_box, energy_box):
-        center = fill[y : y + h, x + w // 2 - 1 : x + w // 2 + 2].any(axis=1)
-        bars.append(Bar((x + left, y + top, w, h), round(float(center.mean()), 3)))
+        columns = slice(x + w // 2 - 1, x + w // 2 + 2)
+        filled = fill[y : y + h, columns].any(axis=1).sum()
+        empty = (empty_only[y : y + h, columns].all(axis=1)).sum()
+        fraction = filled / max(1, filled + empty)
+        bars.append(Bar((x + left, y + top, w, h), round(float(fraction), 3)))
     return bars[0], bars[1]
 
 
@@ -167,47 +155,5 @@ def crop(frame: np.ndarray, box: Box, pad: int = 0) -> np.ndarray:
 
 
 def read_floor(box_crop: np.ndarray) -> int | None:
-    """Read the floor number with Tesseract OCR (digits only)."""
-    image = ocr_image(digit_pixels(box_crop))
-    if image is None:
-        return None
-    config = "--psm 7 -c tessedit_char_whitelist=0123456789"
-    text = pytesseract.image_to_string(image, config=config).strip()
-    if not text.isdigit():
-        return None
-    value = int(text)
-    return value if 1 <= value <= 120 else None
-
-
-CLOCK_PATTERN = re.compile(r"(\d{1,2})[:.]?(\d{2})\s*([ap])", re.IGNORECASE)
-
-
-def read_clock(time_crop: np.ndarray) -> int | None:
-    """Read the in-game time as minutes after midnight (2:00 am is 26 * 60)."""
-    image = ocr_image(clock_text_pixels(time_crop))
-    if image is None:
-        return None
-    config = "--psm 7 -c tessedit_char_whitelist=0123456789:apm"
-    text = pytesseract.image_to_string(image, config=config).strip()
-    text = text.replace(" ", "")
-    # Minutes are always :00 to :50, so a 7 in the tens place is a misread 2
-    text = re.sub(r"(?<=:)7(?=0)", "2", text)
-    match = CLOCK_PATTERN.search(text)
-    if not match:
-        return None
-    hour, minute, half = int(match.group(1)), int(match.group(2)), match.group(3).lower()
-    if not (1 <= hour <= 12 and minute < 60 and minute % 10 == 0):  # the clock moves in 10s
-        return None
-    hour = hour % 12 + (12 if half == "p" else 0)
-    if hour < 6:  # the game day runs from 6:00 am to 2:00 am
-        hour += 24
-    return hour * 60 + minute
-
-
-def format_clock(minutes: int | None) -> str:
-    if minutes is None:
-        return "?"
-    hour, minute = divmod(minutes, 60)
-    hour %= 24
-    half = "am" if hour < 12 else "pm"
-    return f"{(hour % 12) or 12}:{minute:02d} {half}"
+    """Read the floor number by matching its pixel-font digits (see digits.py)."""
+    return digits.read_number(digit_pixels(box_crop))

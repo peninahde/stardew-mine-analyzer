@@ -26,10 +26,6 @@ def _percent(value: float | None) -> float | None:
     return None if value is None else round(value * 100, 1)
 
 
-def _change(start: float | None, end: float | None) -> float | None:
-    return None if start is None or end is None else round((end - start) * 100, 1)
-
-
 def _save_evidence(
     path: str, info: video.VideoInfo, sample: analyze.Sample, folder: Path, name: str
 ) -> dict:
@@ -75,7 +71,7 @@ def run(
     if not visible:
         raise NoHudError(
             "No Stardew Valley mine HUD was found in this clip. Record inside the mines "
-            "with the clock, floor number and health/energy bars on screen."
+            "with the floor number and health/energy bars on screen."
         )
     visits = analyze.split_floors(samples)
     if not visits:
@@ -85,7 +81,7 @@ def run(
 
     floors = []
     for index, visit in enumerate(visits):
-        stats = analyze.floor_stats(visit, samples, sample_fps)
+        stats = analyze.floor_stats(visit, samples, drops, sample_fps)
         if visit.fade_at is not None:
             log(f"floor {visit.floor} → {visits[index + 1].floor}: fade at {clock(visit.fade_at)}")
         notes = []
@@ -104,18 +100,11 @@ def run(
                 "complete": not (visit.partial_start or visit.partial_end),
                 "health_start": _percent(stats.health_start),
                 "health_end": _percent(stats.health_end),
-                "health_change": _change(stats.health_start, stats.health_end),
-                "health_min": _percent(stats.health_min),
+                "health_lost": _percent(stats.health_lost),
+                "hits": stats.hits,
                 "energy_start": _percent(stats.energy_start),
                 "energy_end": _percent(stats.energy_end),
-                "energy_change": _change(stats.energy_start, stats.energy_end),
-                "game_clock_start": hud.format_clock(stats.clock_start),
-                "game_clock_end": hud.format_clock(stats.clock_end),
-                "game_minutes": (
-                    stats.clock_end - stats.clock_start
-                    if stats.clock_start is not None and stats.clock_end is not None
-                    else None
-                ),
+                "energy_used": _percent(stats.energy_used),
                 "hidden_seconds": stats.hidden_seconds,
                 "notes": ", ".join(notes),
                 "evidence": _save_evidence(
@@ -168,10 +157,8 @@ def summarize(floors: list[dict], drops: list[dict]) -> dict:
     complete = [f for f in floors if f["complete"]]
     timed = complete or floors
     slowest = max(timed, key=lambda f: f["seconds"])
-    losses = [f for f in floors if (f["health_change"] or 0) < 0]
-    worst = min(losses, key=lambda f: f["health_change"]) if losses else None
-    energy_used = sum(-(f["energy_change"] or 0) for f in floors if (f["energy_change"] or 0) < 0)
-    health_lost = sum(-f["health_change"] for f in losses)
+    hurt = [f for f in floors if f["health_lost"]]
+    worst = max(hurt, key=lambda f: f["health_lost"]) if hurt else None
     summary = {
         "first_floor": floors[0]["floor"],
         "last_floor": floors[-1]["floor"],
@@ -183,11 +170,11 @@ def summarize(floors: list[dict], drops: list[dict]) -> dict:
         "slowest_floor": slowest["floor"],
         "slowest_seconds": slowest["seconds"],
         "slowest_is_partial": not slowest["complete"],
-        "health_lost": round(health_lost, 1),
+        "health_lost": round(sum(f["health_lost"] for f in floors), 1),
         "most_health_lost_floor": worst["floor"] if worst else None,
-        "most_health_lost": -worst["health_change"] if worst else 0,
+        "most_health_lost": worst["health_lost"] if worst else 0,
         "health_drops": len(drops),
-        "energy_used": round(energy_used, 1),
+        "energy_used": round(sum(f["energy_used"] for f in floors), 1),
     }
     summary["answer"] = answer(summary)
     return summary
@@ -204,7 +191,7 @@ def answer(s: dict) -> str:
     if s["most_health_lost_floor"] is not None:
         parts.append(
             f"The most health was lost on floor {s['most_health_lost_floor']} "
-            f"(−{s['most_health_lost']:g}% of the bar, {s['health_drops']} hit(s) in the clip)."
+            f"(−{s['most_health_lost']:g}% of the bar; {s['health_drops']} hit(s) in the whole clip)."
         )
     else:
         parts.append("No health was lost.")
@@ -215,10 +202,9 @@ COLUMNS = {
     "floor": "Floor",
     "entered_at": "Entered (s)",
     "seconds": "Time on floor (s)",
-    "health_change": "Health Δ %",
-    "energy_change": "Energy Δ %",
-    "game_clock_start": "Game clock in",
-    "game_clock_end": "Game clock out",
+    "health_lost": "Health lost %",
+    "hits": "Hits",
+    "energy_used": "Energy used %",
     "notes": "Notes",
 }
 

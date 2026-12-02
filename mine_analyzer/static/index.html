@@ -24,14 +24,12 @@
     <form id="upload-form" class="card">
       <label class="drop" id="drop" for="clip">
         <svg width="40" height="40" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" aria-hidden="true"><path d="M12 16V4M7 9l5-5 5 5M4 16v3a1 1 0 001 1h14a1 1 0 001-1v-3"/></svg>
-        <span class="drop-title" id="drop-title">Drop a gameplay clip here</span>
+        <span class="drop-title" id="drop-title">Drop an iPad screen recording here</span>
         <span class="drop-hint">or click to choose a file · MP4, MOV, M4V, MKV or WebM</span>
         <input id="clip" name="clip" type="file" accept="video/*,.mov,.mp4,.m4v,.mkv,.webm" hidden>
       </label>
-      <div class="or"><span></span>or paste a link<span></span></div>
       <div class="row">
-        <label class="sr" for="link">Video link</label>
-        <input id="link" name="link" type="url" placeholder="https://youtube.com/watch?v=…" class="field grow">
+        <span class="hint">Only part of the clip? (optional)</span>
         <div class="times">
           <label class="sr" for="start">Start time</label>
           <input id="start" name="start" type="text" placeholder="start 00:00" class="field">
@@ -43,8 +41,8 @@
       <button type="submit" class="primary">ANALYZE RUN ▸</button>
     </form>
     <section class="steps">
-      <div><span>01 · UPLOAD</span><p>A clip recorded inside the mines.</p></div>
-      <div><span>02 · READ THE HUD</span><p>Floor number, clock, health and energy bars.</p></div>
+      <div><span>01 · UPLOAD</span><p>An iPad screen recording made inside the mines.</p></div>
+      <div><span>02 · READ THE HUD</span><p>Floor number, health and energy bars.</p></div>
       <div><span>03 · SEE THE STATS</span><p>Per-floor table, each row jumps to its moment.</p></div>
     </section>
   </main>
@@ -87,7 +85,7 @@
     </section>
     <section class="table-wrap">
       <table>
-        <thead><tr><th>Floor</th><th>Entered at</th><th>Time on floor</th><th>Health Δ</th><th>Energy Δ</th><th>Game clock</th><th>Notes</th></tr></thead>
+        <thead><tr><th>Floor</th><th>Entered at</th><th>Time on floor</th><th>Health lost</th><th>Hits</th><th>Energy used</th><th>Notes</th></tr></thead>
         <tbody id="rows"></tbody>
       </table>
     </section>

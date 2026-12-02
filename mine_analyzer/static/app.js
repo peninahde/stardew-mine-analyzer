@@ -16,17 +16,11 @@ function mmss(seconds) {
   return `${String(m).padStart(2, "0")}:${s}`;
 }
 
-function signed(value, unit = "%") {
-  if (value === null || value === undefined) return "—";
-  if (value === 0) return `0${unit}`;
-  return `${value > 0 ? "+" : "−"}${Math.abs(value)}${unit}`;
-}
-
 // ---------- 1. Upload ----------
 const clipInput = $("clip");
 const drop = $("drop");
 clipInput.addEventListener("change", () => {
-  $("drop-title").textContent = clipInput.files[0] ? clipInput.files[0].name : "Drop a gameplay clip here";
+  $("drop-title").textContent = clipInput.files[0] ? clipInput.files[0].name : "Drop an iPad screen recording here";
 });
 drop.addEventListener("dragover", (e) => { e.preventDefault(); drop.classList.add("over"); });
 drop.addEventListener("dragleave", () => drop.classList.remove("over"));
@@ -44,7 +38,6 @@ $("upload-form").addEventListener("submit", async (e) => {
   $("form-error").textContent = "";
   const form = new FormData();
   if (clipInput.files[0]) form.append("clip", clipInput.files[0]);
-  form.append("link", $("link").value);
   form.append("start", $("start").value);
   form.append("duration", $("duration").value);
   const button = e.submitter;
@@ -55,7 +48,7 @@ $("upload-form").addEventListener("submit", async (e) => {
     const body = await response.json();
     if (!response.ok) throw new Error(body.detail || "Upload failed.");
     jobId = body.id;
-    $("meta").textContent = clipInput.files[0] ? clipInput.files[0].name : $("link").value;
+    $("meta").textContent = clipInput.files[0] ? clipInput.files[0].name : "";
     startProgress();
   } catch (error) {
     $("form-error").textContent = error.message;
@@ -128,7 +121,7 @@ function showResults() {
     tile("Avg time per floor", s.avg_seconds_per_floor === null ? "—" : `${s.avg_seconds_per_floor}s`,
       s.complete_floors ? `${s.complete_floors} complete floor(s)` : "no complete floor in clip") +
     tile("Health lost", s.health_lost ? `−${s.health_lost}%` : "0%",
-      s.most_health_lost_floor === null ? "no hits" : `worst on floor ${s.most_health_lost_floor}`, "neg-h") +
+      s.most_health_lost_floor === null ? "no hits" : `${s.health_drops} hit(s) · worst on floor ${s.most_health_lost_floor}`, "neg-h") +
     tile("Energy used", s.energy_used ? `−${s.energy_used}%` : "0%", "of the energy bar", "neg-e");
 
   const video = $("video");
@@ -167,9 +160,9 @@ function buildTable() {
       <td>${f.floor}</td>
       <td><button type="button">▸ ${mmss(f.entered_at)}</button></td>
       <td>${f.seconds}s</td>
-      <td class="${f.health_change < 0 ? "neg-h" : "dim"}">${signed(f.health_change)}</td>
-      <td class="${f.energy_change < 0 ? "neg-e" : "dim"}">${signed(f.energy_change)}</td>
-      <td>${f.game_clock_start} → ${f.game_clock_end}</td>
+      <td class="${f.health_lost ? "neg-h" : "dim"}">${f.health_lost ? `−${f.health_lost}%` : "0%"}</td>
+      <td class="${f.hits ? "" : "dim"}">${f.hits}</td>
+      <td class="${f.energy_used ? "neg-e" : "dim"}">${f.energy_used ? `−${f.energy_used}%` : "0%"}</td>
       <td class="dim">${f.notes || "—"}</td>`;
     tr.querySelector("button").addEventListener("click", () => selectFloor(index, true));
     rows.append(tr);
@@ -192,8 +185,8 @@ function selectFloor(index, jump) {
   setEvidence(`WHAT THE PROGRAM SAW · ${mmss(f.evidence.time)}`, f.evidence, [
     `floor read ……… ${f.floor}`,
     `health bar ……… ${f.health_start ?? "?"}% → ${f.health_end ?? "?"}%`,
+    `hits taken ……… ${f.hits} (−${f.health_lost}%)`,
     `energy bar ……… ${f.energy_start ?? "?"}% → ${f.energy_end ?? "?"}%`,
-    `game clock ……… ${f.game_clock_start} → ${f.game_clock_end}`,
   ]);
   if (jump) seek(f.entered_at);
 }
@@ -244,7 +237,7 @@ for (const id of ["back-1", "back-2"]) {
   $(id).addEventListener("click", () => {
     $("video").removeAttribute("src");
     $("upload-form").reset();
-    $("drop-title").textContent = "Drop a gameplay clip here";
+    $("drop-title").textContent = "Drop an iPad screen recording here";
     $("meta").textContent = "iPad layout";
     show("upload");
   });
