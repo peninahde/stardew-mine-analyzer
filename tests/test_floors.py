@@ -39,3 +39,38 @@ def test_elevator_jump_kept():
 
 def test_no_readings_gives_no_floors():
     assert split_floors(make([(0, None), (1, None)])) == []
+
+
+def bar_samples(levels, floor=41):
+    return [
+        Sample(time=i * 0.25, brightness=60, hud_visible=True, floor=floor, health=h, energy=1.0)
+        for i, h in enumerate(levels)
+    ]
+
+
+def test_health_drop_found_once():
+    from mine_analyzer.analyze import health_drops
+
+    samples = bar_samples([1.0, 1.0, 1.0, 0.8, 0.8, 0.8, 0.8])
+    drops = health_drops(split_floors(samples))
+    assert len(drops) == 1
+    assert drops[0].time == 0.75
+    assert drops[0].amount == 0.2
+
+
+def test_one_frame_glitch_is_not_a_drop():
+    from mine_analyzer.analyze import health_drops
+
+    assert health_drops(split_floors(bar_samples([1.0, 1.0, 0.5, 1.0, 1.0]))) == []
+
+
+def test_floor_stats_start_end():
+    from mine_analyzer.analyze import floor_stats
+
+    samples = bar_samples([1.0, 1.0, 0.9, 0.9, 0.9])
+    visit = split_floors(samples)[0]
+    stats = floor_stats(visit, samples, sample_fps=4)
+    assert stats.health_start == 1.0
+    assert stats.health_end == 0.9
+    assert stats.health_min == 0.9
+    assert stats.hidden_seconds == 0

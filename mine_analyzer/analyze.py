@@ -171,3 +171,78 @@ def split_floors(samples: list[Sample]) -> list[FloorVisit]:
     last.left_at = last.last_seen
     last.partial_end = True
     return visits
+
+
+@dataclass
+class HealthDrop:
+    time: float  # video seconds of the first sample after the drop
+    floor: int | None
+    before: float
+    after: float
+
+    @property
+    def amount(self) -> float:
+        return round(self.before - self.after, 3)
+
+
+def smooth(values: list[float], window: int = 3) -> list[float]:
+    """Median of each value and its neighbours, to remove one-frame misreads."""
+    half = window // 2
+    return [float(np.median(values[max(0, i - half) : i + half + 1])) for i in range(len(values))]
+
+
+def health_drops(visits: list[FloorVisit], threshold: float = 0.012) -> list[HealthDrop]:
+    """Moments where the health bar fell by at least `threshold` of its length.
+
+    The default is about two pixels of the bar at 1280 px frame width, so a single
+    small hit counts while one-pixel noise does not.
+    """
+    drops: list[HealthDrop] = []
+    for visit in visits:
+        visible = [s for s in visit.samples if s.health is not None]
+        if len(visible) < 2:
+            continue
+        levels = smooth([s.health for s in visible])
+        peak, peak_index = levels[0], 0
+        for i in range(1, len(levels)):
+            if levels[i] > peak:
+                peak, peak_index = levels[i], i  # healed: measure from here
+            elif peak - levels[i] >= threshold:
+                first_lower = next(j for j in range(peak_index + 1, i + 1) if levels[j] < peak)
+                drops.append(
+                    HealthDrop(visible[first_lower].time, visit.floor, round(peak, 3), levels[i])
+                )
+                peak, peak_index = levels[i], i
+    return drops
+
+
+@dataclass
+class FloorStats:
+    health_start: float | None
+    health_end: float | None
+    health_min: float | None
+    energy_start: float | None
+    energy_end: float | None
+    clock_start: int | None
+    clock_end: int | None
+    hidden_seconds: float  # time on this floor with the HUD hidden (menus)
+
+
+def floor_stats(visit: FloorVisit, samples: list[Sample], sample_fps: float) -> FloorStats:
+    visible = [s for s in visit.samples if s.health is not None]
+    health = smooth([s.health for s in visible]) if visible else []
+    energy = smooth([s.energy for s in visible]) if visible else []
+    clocks = [s.clock for s in visit.samples if s.clock is not None]
+    hidden = [
+        s for s in samples if visit.entered_at <= s.time < visit.left_at and not s.hud_visible
+    ]
+    return FloorStats(
+        health_start=health[0] if health else None,
+        health_end=health[-1] if health else None,
+        health_min=min(health) if health else None,
+        energy_start=energy[0] if energy else None,
+        energy_end=energy[-1] if energy else None,
+        clock_start=clocks[0] if clocks else None,
+        clock_end=clocks[-1] if clocks else None,
+        hidden_seconds=round(len(hidden) / sample_fps, 2),
+    )
