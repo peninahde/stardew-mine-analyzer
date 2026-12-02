@@ -12,3 +12,5 @@ __pycache__/
 *.webm
 output/
 jobs/
+demo-video/recordings/
+demo-video/video/
