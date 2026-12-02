@@ -101,7 +101,11 @@ def collect_samples(
     start: float = 0.0,
     duration: float | None = None,
     log: Log = print,
+    progress: Callable[[float], None] | None = None,
 ) -> list[Sample]:
+    """Read every sampled frame. progress(fraction) is called as frames are read."""
+    end = info.duration if duration is None else min(info.duration, start + duration)
+    span = max(end - start, 0.001)
     floor_cache, clock_cache = _OcrCache(), _OcrCache()
     samples: list[Sample] = []
     hidden_since: float | None = None
@@ -122,6 +126,8 @@ def collect_samples(
             else:
                 pending = sample
         samples.append(sample)
+        if progress:
+            progress(min(1.0, (sample.time - start) / span))
     if hidden_since is not None:
         log(f"HUD hidden from {clock(hidden_since)} to the end")
     log(f"read {len(samples)} frames · {floor_cache.calls + clock_cache.calls} OCR calls")

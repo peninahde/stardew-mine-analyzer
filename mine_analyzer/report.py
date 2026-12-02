@@ -1,6 +1,7 @@
 """Runs the full analysis and turns it into a table, a summary and saved files."""
 
 import json
+from collections.abc import Callable
 from dataclasses import dataclass
 from pathlib import Path
 
@@ -58,6 +59,7 @@ def run(
     start: float = 0.0,
     duration: float | None = None,
     log: Log = print,
+    progress: Callable[[float], None] | None = None,
 ) -> Result:
     info = video.probe(path)
     if start >= info.duration:
@@ -68,7 +70,7 @@ def run(
     )
     span = (duration if duration is not None else info.duration - start)
     log(f"sampling {sample_fps:g} frames per second from {clock(start)} for {clock(span)}")
-    samples = analyze.collect_samples(path, info, sample_fps, start, duration, log)
+    samples = analyze.collect_samples(path, info, sample_fps, start, duration, log, progress)
     visible = [s for s in samples if s.hud_visible]
     if not visible:
         raise NoHudError(

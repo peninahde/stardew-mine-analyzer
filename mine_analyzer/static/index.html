@@ -1,0 +1,103 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Stardew Mine Analyzer</title>
+<link rel="preconnect" href="https://fonts.googleapis.com">
+<link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Press+Start+2P&family=JetBrains+Mono:wght@400;600&family=Inter:wght@400;500;600&display=swap">
+<link rel="stylesheet" href="style.css">
+</head>
+<body>
+<div class="page">
+  <header class="top">
+    <span class="brand">MINE ANALYZER</span>
+    <span class="meta" id="meta">iPad layout</span>
+  </header>
+
+  <!-- 1. Upload -->
+  <main id="view-upload">
+    <section class="intro">
+      <h1>Stardew Mine Analyzer</h1>
+      <p>Insert your clip to see the mine run — every floor, how long it took, and how much health and energy it cost.</p>
+    </section>
+    <form id="upload-form" class="card">
+      <label class="drop" id="drop" for="clip">
+        <svg width="40" height="40" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" aria-hidden="true"><path d="M12 16V4M7 9l5-5 5 5M4 16v3a1 1 0 001 1h14a1 1 0 001-1v-3"/></svg>
+        <span class="drop-title" id="drop-title">Drop a gameplay clip here</span>
+        <span class="drop-hint">or click to choose a file · MP4, MOV, M4V, MKV or WebM</span>
+        <input id="clip" name="clip" type="file" accept="video/*,.mov,.mp4,.m4v,.mkv,.webm" hidden>
+      </label>
+      <div class="or"><span></span>or paste a link<span></span></div>
+      <div class="row">
+        <label class="sr" for="link">Video link</label>
+        <input id="link" name="link" type="url" placeholder="https://youtube.com/watch?v=…" class="field grow">
+        <div class="times">
+          <label class="sr" for="start">Start time</label>
+          <input id="start" name="start" type="text" placeholder="start 00:00" class="field">
+          <label class="sr" for="duration">Length</label>
+          <input id="duration" name="duration" type="text" placeholder="length 01:30" class="field">
+        </div>
+      </div>
+      <p class="form-error" id="form-error" role="alert"></p>
+      <button type="submit" class="primary">ANALYZE RUN ▸</button>
+    </form>
+    <section class="steps">
+      <div><span>01 · UPLOAD</span><p>A clip recorded inside the mines.</p></div>
+      <div><span>02 · READ THE HUD</span><p>Floor number, clock, health and energy bars.</p></div>
+      <div><span>03 · SEE THE STATS</span><p>Per-floor table, each row jumps to its moment.</p></div>
+    </section>
+  </main>
+
+  <!-- 2. Analyzing -->
+  <main id="view-progress" hidden>
+    <section class="progress">
+      <div class="progress-label"><span id="progress-text">Reading frames…</span><span id="progress-pct">0%</span></div>
+      <div class="bar"><div id="progress-fill"></div></div>
+    </section>
+    <section class="terminal">
+      <div class="terminal-top"><i></i><i></i><i></i><span>analyzer — live log</span></div>
+      <pre id="log"></pre>
+    </section>
+    <button type="button" class="ghost" id="back-1">Analyze another clip</button>
+  </main>
+
+  <!-- 3. Results -->
+  <main id="view-results" hidden>
+    <section class="results-head">
+      <h2 id="answer"></h2>
+      <button type="button" class="outline" id="back-2">Analyze another clip</button>
+    </section>
+    <section class="tiles" id="tiles"></section>
+    <section class="player-row">
+      <div class="player">
+        <video id="video" controls playsinline preload="metadata"></video>
+        <p class="form-error" id="video-error" role="status"></p>
+        <div class="timeline" id="timeline" aria-label="Timeline with floor changes and health drops"></div>
+        <div class="legend"><span><i class="tick"></i>new floor</span><span><i class="dot"></i>health drop</span><span>click a marker or a row to jump there</span></div>
+      </div>
+      <aside class="card evidence">
+        <span class="label" id="evidence-title">WHAT THE PROGRAM SAW</span>
+        <div class="crops">
+          <figure><img id="crop-floor" alt="Floor-number box the program read"><figcaption>floor box</figcaption></figure>
+          <figure><img id="crop-bars" alt="Health and energy bars the program read"><figcaption>H and E bars</figcaption></figure>
+        </div>
+        <pre id="evidence-text"></pre>
+      </aside>
+    </section>
+    <section class="table-wrap">
+      <table>
+        <thead><tr><th>Floor</th><th>Entered at</th><th>Time on floor</th><th>Health Δ</th><th>Energy Δ</th><th>Game clock</th><th>Notes</th></tr></thead>
+        <tbody id="rows"></tbody>
+      </table>
+    </section>
+    <section class="terminal">
+      <pre id="summary"></pre>
+    </section>
+  </main>
+
+  <footer>Stardew Valley is developed by ConcernedApe. Fan-made student project, not affiliated.</footer>
+</div>
+<script src="app.js"></script>
+</body>
+</html>
