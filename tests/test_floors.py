@@ -1,4 +1,15 @@
-from mine_analyzer.analyze import Sample, split_floors, stable_floor_runs
+import numpy as np
+import pytest
+
+from mine_analyzer.analyze import (
+    PickupTracker,
+    Sample,
+    floor_stats,
+    food_events,
+    health_drops,
+    split_floors,
+    stable_floor_runs,
+)
 
 
 def make(times_floors, dark_at=()):
@@ -49,8 +60,6 @@ def bar_samples(levels, floor=41):
 
 
 def test_health_drop_found_once():
-    from mine_analyzer.analyze import health_drops
-
     samples = bar_samples([1.0, 1.0, 1.0, 0.8, 0.8, 0.8, 0.8])
     drops = health_drops(split_floors(samples))
     assert len(drops) == 1
@@ -58,15 +67,16 @@ def test_health_drop_found_once():
     assert drops[0].amount == 0.2
 
 
-def test_one_frame_glitch_is_not_a_drop():
-    from mine_analyzer.analyze import health_drops
-
-    assert health_drops(split_floors(bar_samples([1.0, 1.0, 0.5, 1.0, 1.0]))) == []
+@pytest.mark.parametrize("levels", [
+    [1.0, 1.0, 0.5, 1.0, 1.0],  # one bad frame
+    [0.891, 0.891, 0.891, 0.884, 0.884, 0.884, 0.891, 0.891, 0.891, 0.884, 0.884, 0.884],  # one-pixel flicker
+    [1.0] * 8,  # steady
+])
+def test_noise_in_the_health_bar_is_not_a_hit(levels):
+    assert health_drops(split_floors(bar_samples(levels))) == []
 
 
 def test_floor_stats_start_end():
-    from mine_analyzer.analyze import floor_stats, health_drops
-
     # hit, eat food, hit again: lost health counts both hits, not the net change
     samples = bar_samples([1.0, 1.0, 0.8, 0.8, 0.8, 1.0, 1.0, 1.0, 0.7, 0.7, 0.7])
     visits = split_floors(samples)
@@ -80,8 +90,6 @@ def test_floor_stats_start_end():
 
 
 def test_bar_sliding_over_two_frames_is_one_hit():
-    from mine_analyzer.analyze import health_drops
-
     samples = bar_samples([1.0, 1.0, 1.0, 0.99, 0.98, 0.98, 0.98, 0.98, 0.98, 0.98, 0.98])
     drops = health_drops(split_floors(samples))
     assert len(drops) == 1
@@ -89,8 +97,6 @@ def test_bar_sliding_over_two_frames_is_one_hit():
 
 
 def test_eating_is_one_food_event():
-    from mine_analyzer.analyze import food_events
-
     samples = [
         Sample(time=i * 0.25, brightness=60, hud_visible=True, floor=41, health=h, energy=e)
         for i, (h, e) in enumerate(
@@ -104,10 +110,6 @@ def test_eating_is_one_food_event():
 
 
 def test_pickup_tracker_counts_new_popups_only():
-    import numpy as np
-
-    from mine_analyzer.analyze import PickupTracker
-
     iron, coal = np.zeros((12, 48), bool), np.ones((12, 48), bool)
     tracker = PickupTracker()
     assert tracker.update([iron]) == 1
@@ -120,10 +122,3 @@ def test_pickup_tracker_counts_new_popups_only():
 def test_short_misread_between_same_floor_is_dropped():
     samples = make([(0, 42), (0.25, 42), (0.5, 4), (0.75, 4), (1.0, 42), (1.25, 42)])
     assert [v.floor for v in split_floors(samples)] == [42]
-
-
-def test_one_pixel_flicker_is_not_a_hit():
-    from mine_analyzer.analyze import health_drops
-
-    flicker = [0.891, 0.891, 0.891, 0.884, 0.884, 0.884, 0.891, 0.891, 0.891, 0.884, 0.884, 0.884]
-    assert health_drops(split_floors(bar_samples(flicker))) == []
