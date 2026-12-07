@@ -1,6 +1,7 @@
 """Command line: mine-analyzer CLIP [--start mm:ss] [--duration mm:ss]."""
 
 import argparse
+import math
 import sys
 from pathlib import Path
 
@@ -30,7 +31,8 @@ def parse_time(value: str) -> float:
         parts = [float(p) for p in value.split(":")]
     except ValueError as error:
         raise argparse.ArgumentTypeError(f"'{value}' is not a time like 95 or 01:35") from error
-    if len(parts) > 3 or any(p < 0 for p in parts):
+    # float() also accepts "nan" and "inf", which are not times.
+    if len(parts) > 3 or any(p < 0 or not math.isfinite(p) for p in parts):
         raise argparse.ArgumentTypeError(f"'{value}' is not a time like 95 or 01:35")
     seconds = 0.0
     for part in parts:
@@ -54,7 +56,7 @@ def build_parser() -> argparse.ArgumentParser:
 
 def main(argv: list[str] | None = None) -> int:
     args = build_parser().parse_args(argv)
-    if args.fps <= 0 or args.fps > 30:
+    if not (0 < args.fps <= 30):  # also false for nan
         print("Error: --fps must be between 0 and 30.", file=sys.stderr)
         return 1
     try:
@@ -63,6 +65,10 @@ def main(argv: list[str] | None = None) -> int:
         result = report.run(path, args.clip, out_dir, args.fps, args.start, args.duration)
     except VideoError as error:
         print(f"Error: {error}", file=sys.stderr)
+        return 1
+    except OSError as error:  # e.g. the --out folder cannot be created or written
+        where = f": '{error.filename}'" if error.filename else ""
+        print(f"Error: {error.strerror or error}{where}", file=sys.stderr)
         return 1
     print()
     print(result.table.to_string(index=False))
