@@ -1,40 +1,38 @@
 # stardew-mine-analyzer
 
-Answers "where did this Stardew Valley mine run lose time and health?" from a
-gameplay recording. It reads the iPad HUD on screen (floor number, health
-and energy bars) and reports one row per floor.
+I play Stardew Valley with friends and got curious about what a mine run costs in time and health. This tool works it out from a screen recording. I built it for an exercise in my Advanced Systems Development Using AI course.
 
-## Install
+[Watch the demo](https://drive.google.com/file/d/1PCsBNDpzt33HJSbqp72h5botko2DvGOz/view)
 
-```
-brew install ffmpeg   # macOS
+## What it does
+
+- Reports time, health lost and energy used on each floor
+- Counts item pick-ups and when you ate or drank
+- In the web page, jumps the video to any floor or hit
+
+## How it works
+
+FFmpeg samples four frames a second, and OpenCV finds the floor number and the health and energy bars by their colors. Floor digits are matched against templates of the game's pixel font. The results come out as a table in the terminal or on a small FastAPI web page.
+
+## Run it
+
+You need Python 3.12 or 3.13, [uv](https://docs.astral.sh/uv/) and FFmpeg (`brew install ffmpeg` on macOS).
+
+```bash
 uv sync
-```
-
-## Run
-
-Web page:
-
-```
 uv run mine-analyzer-web        # then open http://127.0.0.1:8000
 ```
 
-Terminal:
+Or from the terminal, with `uv run mine-analyzer --help` for the options:
 
+```bash
+uv run mine-analyzer path/to/clip.mp4
 ```
-uv run mine-analyzer CLIP [--start mm:ss] [--duration mm:ss] [--fps 4] [--out folder]
-uv run mine-analyzer --help
-```
 
-`CLIP` is an iPad screen recording of Stardew Valley (iOS) made inside the
-mines (.mp4, .mov, .m4v, .mkv or .webm). `--start` and `--duration` pick an
-excerpt.
+It reads iPad screen recordings made inside the mines (.mp4, .mov, .m4v, .mkv or .webm). Tests run with `uv run pytest`.
 
-Settings used in the demo: `--fps 4` (the default), whole clip, iPad layout.
+## What I learned
 
-## Tests
+General OCR isn't great with pixel fonts. Tesseract read a red 92 as 2 or 32, so I match the digits against templates instead. Next I'd check the 0, 6, 7 and 8 templates against real recordings, since I built those from the other digits' shapes.
 
-```
-uv run pytest
-uv run ruff check .
-```
+Fan-made student project, not affiliated with ConcernedApe, the developer of Stardew Valley.
