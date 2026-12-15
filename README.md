@@ -33,6 +33,6 @@ It reads iPad screen recordings made inside the mines (.mp4, .mov, .m4v, .mkv or
 
 ## What I learned
 
-General OCR isn't great with pixel fonts. Tesseract read a red 92 as 2 or 32, so I match the digits against templates instead. Next I'd check the 0, 6, 7 and 8 templates against real recordings, since I built those from the other digits' shapes.
+General OCR isn't great with pixel fonts. Tesseract read a red 92 as 2 or 32, so I match the digits against templates instead.
 
 Fan-made student project, not affiliated with ConcernedApe, the developer of Stardew Valley.
